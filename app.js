@@ -1273,6 +1273,7 @@
   }
 
   function setPracticeMapOpen(isOpen, skipSave) {
+    const shell = document.querySelector('#view-practice .practice-shell');
     const panel = document.getElementById('practice-map-panel');
     const openBtn = document.getElementById('btn-practice-map-open');
     state.prefs.practiceMapOpen = Boolean(isOpen);
@@ -1284,25 +1285,26 @@
 
     if (isOpen) {
       panel.hidden = false;
-      // Next frame so CSS transition runs smoothly
+      if (shell) shell.classList.add('is-map-open');
       requestAnimationFrame(function () {
         panel.classList.add('is-open');
+        if (!skipSave && window.innerWidth <= 960) {
+          panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       });
     } else {
       panel.classList.remove('is-open');
-      setTimeout(function () {
-        if (!state.prefs.practiceMapOpen) panel.hidden = true;
-      }, 190);
+      if (shell) shell.classList.remove('is-map-open');
+      panel.hidden = true;
     }
   }
 
   function renderPracticeMap(data, startIdx, endIdx) {
-    const widget = document.getElementById('practice-map-widget');
     const grid = document.getElementById('practice-map-grid');
     const countEl = document.getElementById('practice-map-count');
     const badgeEl = document.getElementById('practice-map-fab-badge');
     const scopeBar = document.getElementById('practice-map-scope');
-    if (!widget || !grid) return;
+    if (!grid) return;
 
     const list = (data && data.filtered) ? data.filtered : [];
     const total = list.length;
