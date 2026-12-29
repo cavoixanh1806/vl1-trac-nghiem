@@ -102,7 +102,8 @@
       pageSize: 20,
       examMode: 'full',   // 'full' | 'pdf20'
       examMinutes: 45,    // 30 | 45 | 60 | 0
-      examView: 'all'     // 'all' | 'single'
+      examView: 'all',    // 'all' | 'single'
+      practiceMapOpen: false
     },
 
     // Practice transient state
@@ -112,7 +113,9 @@
       search: '',
       page: 1,
       openSolutions: new Set(),
-      sidebarOpen: false
+      sidebarOpen: false,
+      mapScope: 'auto',    // 'auto' | 'page' | 'all'
+      mapCurrentId: null
     },
 
     // Mock exam transient state
@@ -1190,6 +1193,7 @@
     const slice = data.filtered.slice(startIdx, endIdx);
 
     updateTogglePageSolutionsButton(slice);
+    renderPracticeMap(data, startIdx, endIdx);
 
     if (state.questions.length === 0) {
       listEl.innerHTML =
@@ -1262,6 +1266,124 @@
     updatePracticeHeaderAndChips(data);
     renderPracticeSidebar();
     renderHeaderStatus();
+    const pageSize = state.prefs.pageSize;
+    const startIdx = (state.practice.page - 1) * pageSize;
+    const endIdx = Math.min(data.filtered.length, startIdx + pageSize);
+    renderPracticeMap(data, startIdx, endIdx);
+  }
+
+  function setPracticeMapOpen(isOpen, skipSave) {
+    const panel = document.getElementById('practice-map-panel');
+    const openBtn = document.getElementById('btn-practice-map-open');
+    state.prefs.practiceMapOpen = Boolean(isOpen);
+    if (!skipSave) savePersistedState();
+    if (!panel || !openBtn) return;
+
+    openBtn.setAttribute('aria-expanded', String(isOpen));
+    openBtn.hidden = Boolean(isOpen);
+
+    if (isOpen) {
+      panel.hidden = false;
+      // Next frame so CSS transition runs smoothly
+      requestAnimationFrame(function () {
+        panel.classList.add('is-open');
+      });
+    } else {
+      panel.classList.remove('is-open');
+      setTimeout(function () {
+        if (!state.prefs.practiceMapOpen) panel.hidden = true;
+      }, 190);
+    }
+  }
+
+  function renderPracticeMap(data, startIdx, endIdx) {
+    const widget = document.getElementById('practice-map-widget');
+    const grid = document.getElementById('practice-map-grid');
+    const countEl = document.getElementById('practice-map-count');
+    const badgeEl = document.getElementById('practice-map-fab-badge');
+    const scopeBar = document.getElementById('practice-map-scope');
+    if (!widget || !grid) return;
+
+    const list = (data && data.filtered) ? data.filtered : [];
+    const total = list.length;
+    let done = 0;
+    for (let i = 0; i < total; i += 1) {
+      if (state.answers[list[i].id]) done += 1;
+    }
+
+    const labelText = done + '/' + total;
+    if (countEl) countEl.textContent = labelText;
+    if (badgeEl) badgeEl.textContent = labelText;
+
+    if (total === 0) {
+      grid.innerHTML = '<div class="empty-desc" style="grid-column:1/-1;text-align:center;padding:12px 0;font-size:0.8rem;">Không có câu hỏi</div>';
+      if (scopeBar) scopeBar.hidden = true;
+      return;
+    }
+
+    const pageSize = state.prefs.pageSize;
+    const showScopeToggle = total > pageSize;
+    let effectiveScope = state.practice.mapScope;
+    if (effectiveScope === 'auto') {
+      effectiveScope = total <= 80 ? 'all' : 'page';
+    }
+    if (!showScopeToggle) effectiveScope = 'all';
+
+    if (scopeBar) {
+      scopeBar.hidden = !showScopeToggle;
+      scopeBar.querySelectorAll('.map-scope-btn').forEach(function (btn) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-map-scope') === effectiveScope);
+        if (btn.getAttribute('data-map-scope') === 'all') {
+          btn.textContent = 'Toàn mục (' + total + ')';
+        } else {
+          btn.textContent = 'Trang này (' + (endIdx - startIdx) + ')';
+        }
+      });
+    }
+
+    const from = effectiveScope === 'page' ? startIdx : 0;
+    const to = effectiveScope === 'page' ? endIdx : total;
+
+    let html = '';
+    for (let i = from; i < to; i += 1) {
+      const q = list[i];
+      const userAns = state.answers[q.id];
+      const cls = ['nav-cell'];
+      if (userAns) {
+        cls.push(userAns === q.answer ? 'is-correct' : 'is-wrong');
+      }
+      if (state.bookmarks[q.id]) cls.push('is-flagged');
+      if (state.practice.mapCurrentId === q.id) cls.push('is-current');
+      html += '<button type="button" class="' + cls.join(' ') + '" data-practice-map-idx="' + (i + 1) + '" data-practice-map-qid="' + escapeHtml(q.id) + '" title="Câu ' + (i + 1) + ' (' + escapeHtml(q.id) + ')">' + (i + 1) + '</button>';
+    }
+    grid.innerHTML = html;
+  }
+
+  function jumpToPracticeQuestion(num) {
+    const data = getPracticeFilteredQuestions();
+    if (!Number.isFinite(num) || num < 1 || num > data.filtered.length) return;
+    const q = data.filtered[num - 1];
+    state.practice.mapCurrentId = q ? q.id : null;
+    const targetPage = Math.ceil(num / state.prefs.pageSize);
+    if (state.practice.page !== targetPage) {
+      state.practice.page = targetPage;
+      renderPracticeList();
+    } else {
+      const grid = document.getElementById('practice-map-grid');
+      if (grid) {
+        grid.querySelectorAll('.nav-cell.is-current').forEach(function (el) { el.classList.remove('is-current'); });
+        const activeCell = grid.querySelector('[data-practice-map-idx="' + num + '"]');
+        if (activeCell) activeCell.classList.add('is-current');
+      }
+    }
+    const targetCard = document.querySelector('#practice-question-list [data-display-index="' + num + '"]');
+    if (targetCard) {
+      targetCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      targetCard.classList.add('is-highlighted');
+      setTimeout(function () {
+        targetCard.classList.remove('is-highlighted');
+      }, 900);
+    }
   }
 
   function attachImageFallbacks(rootEl) {
@@ -2200,18 +2322,46 @@
           showToast('Nhập số thứ tự từ 1 đến ' + Math.max(1, data.filtered.length) + '.');
           return;
         }
-        const targetPage = Math.ceil(num / state.prefs.pageSize);
-        if (state.practice.page !== targetPage) {
-          state.practice.page = targetPage;
-          renderPracticeList();
-        }
-        const targetCard = document.querySelector('#practice-question-list [data-display-index="' + num + '"]');
-        if (targetCard) {
-          targetCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          targetCard.classList.add('is-highlighted');
-          setTimeout(function () {
-            targetCard.classList.remove('is-highlighted');
-          }, 900);
+        jumpToPracticeQuestion(num);
+      });
+    }
+
+    // Practice floating map open / collapse / scope / cell jump
+    const mapOpenBtn = document.getElementById('btn-practice-map-open');
+    const mapCollapseBtn = document.getElementById('btn-practice-map-collapse');
+    const mapScopeEl = document.getElementById('practice-map-scope');
+    const mapGridEl = document.getElementById('practice-map-grid');
+    if (mapOpenBtn) {
+      mapOpenBtn.addEventListener('click', function () {
+        setPracticeMapOpen(true);
+      });
+    }
+    if (mapCollapseBtn) {
+      mapCollapseBtn.addEventListener('click', function () {
+        setPracticeMapOpen(false);
+      });
+    }
+    if (mapScopeEl) {
+      mapScopeEl.addEventListener('click', function (evt) {
+        const btn = evt.target.closest('[data-map-scope]');
+        if (!btn) return;
+        const nextScope = btn.getAttribute('data-map-scope');
+        state.practice.mapScope = nextScope;
+        const data = getPracticeFilteredQuestions();
+        const pageSize = state.prefs.pageSize;
+        const startIdx = (state.practice.page - 1) * pageSize;
+        const endIdx = Math.min(data.filtered.length, startIdx + pageSize);
+        renderPracticeMap(data, startIdx, endIdx);
+      });
+    }
+    if (mapGridEl) {
+      mapGridEl.addEventListener('click', function (evt) {
+        const cell = evt.target.closest('[data-practice-map-idx]');
+        if (!cell) return;
+        const num = parseInt(cell.getAttribute('data-practice-map-idx'), 10);
+        jumpToPracticeQuestion(num);
+        if (window.innerWidth <= 640) {
+          setPracticeMapOpen(false);
         }
       });
     }
@@ -2634,6 +2784,12 @@
         return;
       }
 
+      if ((evt.key === 'm' || evt.key === 'M') && !isTyping && state.mode === 'practice') {
+        evt.preventDefault();
+        setPracticeMapOpen(!state.prefs.practiceMapOpen);
+        return;
+      }
+
       if (!isTyping && state.mode === 'exam' && state.exam.phase === 'active' && state.exam.view === 'single') {
         if (evt.key === 'ArrowLeft' && state.exam.currentIndex > 0) {
           state.exam.currentIndex -= 1;
@@ -2673,6 +2829,7 @@
     renderHeaderStatus();
     renderPracticeSidebar();
     renderPracticeList();
+    setPracticeMapOpen(Boolean(state.prefs.practiceMapOpen), true);
     checkKatexStatus();
 
     // Fallback check after load in case CDN timed out silently offline

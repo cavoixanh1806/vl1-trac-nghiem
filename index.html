@@ -281,6 +281,45 @@
             <nav id="practice-pagination-bottom" class="pagination-bar" aria-label="Phân trang câu hỏi"></nav>
           </div>
         </div>
+
+        <!-- Collapsible Floating Practice Question Map -->
+        <div id="practice-map-widget" class="practice-map-widget" aria-label="Sơ đồ câu hỏi ôn tập">
+          <div id="practice-map-panel" class="practice-map-panel" role="region" aria-label="Bản đồ câu hỏi" hidden>
+            <div class="practice-map-head">
+              <div class="practice-map-title-wrap">
+                <span class="practice-map-title">Sơ đồ câu hỏi</span>
+                <span id="practice-map-count" class="practice-map-count">0/0</span>
+              </div>
+              <button type="button" id="btn-practice-map-collapse" class="icon-btn practice-map-collapse" title="Thu gọn (M)" aria-label="Thu gọn sơ đồ câu hỏi">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                </svg>
+              </button>
+            </div>
+            <div id="practice-map-scope" class="practice-map-scope" hidden>
+              <button type="button" class="map-scope-btn" data-map-scope="page">Trang này</button>
+              <button type="button" class="map-scope-btn" data-map-scope="all">Toàn mục</button>
+            </div>
+            <div id="practice-map-grid" class="practice-map-grid nav-grid-28"></div>
+            <div class="nav-legend practice-map-legend">
+              <span class="legend-item"><span class="legend-dot correct"></span>Đúng</span>
+              <span class="legend-item"><span class="legend-dot wrong"></span>Sai</span>
+              <span class="legend-item"><span class="legend-dot"></span>Chưa làm</span>
+              <span class="legend-item"><span class="legend-dot flagged"></span>Đánh dấu</span>
+            </div>
+          </div>
+
+          <button type="button" id="btn-practice-map-open" class="practice-map-fab" aria-expanded="false" aria-controls="practice-map-panel" title="Mở sơ đồ câu hỏi (M)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+              <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+            </svg>
+            <span class="practice-map-fab-label">Bản đồ</span>
+            <span id="practice-map-fab-badge" class="practice-map-fab-badge">0/0</span>
+          </button>
+        </div>
       </div>
     </section>
 
