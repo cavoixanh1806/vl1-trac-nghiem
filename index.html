@@ -282,16 +282,20 @@
           </div>
         </div>
 
-        <!-- Collapsible Docked Practice Question Map (Right Rail on Desktop, Inline Top Card on Mobile) -->
+        <!-- Mobile Backdrop for Practice Map Bottom Sheet -->
+        <div id="practice-map-backdrop" class="drawer-backdrop practice-map-backdrop" hidden></div>
+
+        <!-- Collapsible Docked Practice Question Map (Right Rail on Desktop, Bottom Sheet on Mobile) -->
         <aside id="practice-map-panel" class="practice-map-panel" role="region" aria-label="Sơ đồ câu hỏi ôn tập" hidden>
           <div class="practice-map-head">
             <div class="practice-map-title-wrap">
               <span class="practice-map-title">Sơ đồ câu hỏi</span>
               <span id="practice-map-count" class="practice-map-count">0/0</span>
             </div>
-            <button type="button" id="btn-practice-map-collapse" class="icon-btn practice-map-collapse" title="Thu gọn (M)" aria-label="Thu gọn sơ đồ câu hỏi">
+            <button type="button" id="btn-practice-map-collapse" class="icon-btn practice-map-collapse" title="Đóng sơ đồ (M)" aria-label="Đóng sơ đồ câu hỏi">
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
               </svg>
             </button>
           </div>

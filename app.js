@@ -1275,9 +1275,17 @@
   function setPracticeMapOpen(isOpen, skipSave) {
     const shell = document.querySelector('#view-practice .practice-shell');
     const panel = document.getElementById('practice-map-panel');
+    const backdrop = document.getElementById('practice-map-backdrop');
     const openBtn = document.getElementById('btn-practice-map-open');
+    const isMobile = window.innerWidth <= 960;
+
+    // On mobile initial restore, never auto-cover the reading screen with the sheet
+    if (skipSave && isMobile && isOpen) {
+      isOpen = false;
+    }
+
     state.prefs.practiceMapOpen = Boolean(isOpen);
-    if (!skipSave) savePersistedState();
+    if (!skipSave && !isMobile) savePersistedState();
     if (!panel || !openBtn) return;
 
     openBtn.setAttribute('aria-expanded', String(isOpen));
@@ -1285,15 +1293,18 @@
 
     if (isOpen) {
       panel.hidden = false;
-      if (shell) shell.classList.add('is-map-open');
+      if (backdrop && isMobile) backdrop.hidden = false;
+      if (shell && !isMobile) shell.classList.add('is-map-open');
       requestAnimationFrame(function () {
         panel.classList.add('is-open');
-        if (!skipSave && window.innerWidth <= 960) {
-          panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        if (backdrop && isMobile) backdrop.classList.add('is-visible');
       });
     } else {
       panel.classList.remove('is-open');
+      if (backdrop) {
+        backdrop.classList.remove('is-visible');
+        backdrop.hidden = true;
+      }
       if (shell) shell.classList.remove('is-map-open');
       panel.hidden = true;
     }
@@ -2328,9 +2339,10 @@
       });
     }
 
-    // Practice floating map open / collapse / scope / cell jump
+    // Practice floating map open / collapse / backdrop / scope / cell jump
     const mapOpenBtn = document.getElementById('btn-practice-map-open');
     const mapCollapseBtn = document.getElementById('btn-practice-map-collapse');
+    const mapBackdropEl = document.getElementById('practice-map-backdrop');
     const mapScopeEl = document.getElementById('practice-map-scope');
     const mapGridEl = document.getElementById('practice-map-grid');
     if (mapOpenBtn) {
@@ -2340,6 +2352,11 @@
     }
     if (mapCollapseBtn) {
       mapCollapseBtn.addEventListener('click', function () {
+        setPracticeMapOpen(false);
+      });
+    }
+    if (mapBackdropEl) {
+      mapBackdropEl.addEventListener('click', function () {
         setPracticeMapOpen(false);
       });
     }
@@ -2361,10 +2378,10 @@
         const cell = evt.target.closest('[data-practice-map-idx]');
         if (!cell) return;
         const num = parseInt(cell.getAttribute('data-practice-map-idx'), 10);
-        jumpToPracticeQuestion(num);
-        if (window.innerWidth <= 640) {
+        if (window.innerWidth <= 960) {
           setPracticeMapOpen(false);
         }
+        jumpToPracticeQuestion(num);
       });
     }
 
@@ -2774,6 +2791,9 @@
         closeConfirmModal();
         closeLightbox();
         closeMobileSidebar();
+        if (window.innerWidth <= 960 && state.prefs.practiceMapOpen) {
+          setPracticeMapOpen(false);
+        }
         return;
       }
 

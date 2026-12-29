@@ -2888,31 +2888,52 @@ a:focus-visible {
   }
 }
 
-/* Tablet & Mobile (matches 960px sidebar drawer breakpoint): inline card ABOVE canvas, never overlapping questions */
+/* Backdrop only used on tablet/mobile bottom sheet */
+.practice-map-backdrop {
+  display: none;
+}
+
+/* Tablet & Mobile (matches 960px sidebar drawer breakpoint):
+   In-place bottom sheet preserves exact scrollY — opening/closing never jumps to top */
 @media (max-width: 960px) {
-  .practice-shell,
-  .practice-shell.is-map-open {
-    display: flex;
-    flex-direction: column;
+  .practice-map-backdrop:not([hidden]) {
+    display: block;
+    z-index: 50;
+    background-color: rgba(28, 29, 32, 0.24);
   }
 
   .practice-map-panel {
-    order: -1;
-    position: static;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
     height: auto;
-    margin: 14px 16px 0;
+    max-height: 52vh;
+    margin: 0;
+    z-index: 55;
     background-color: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    padding: 14px 15px;
-    overflow: visible;
-    scroll-margin-top: calc(var(--header-h) + 12px);
+    border: 1px solid var(--border-strong);
+    border-bottom: 0;
+    border-radius: 14px 14px 0 0;
+    padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+    box-shadow: var(--shadow-overlay);
+    overflow: hidden;
+    transform: translateY(100%);
+    opacity: 0;
+    transition:
+      transform 240ms var(--ease-drawer),
+      opacity 160ms var(--ease-out);
+  }
+  .practice-map-panel.is-open {
+    transform: translateY(0);
+    opacity: 1;
   }
 
   .practice-map-grid {
-    flex: none;
+    flex: 0 1 auto;
     grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
-    max-height: 210px;
+    max-height: calc(52vh - 148px);
   }
 
   .practice-canvas {
@@ -2926,11 +2947,11 @@ a:focus-visible {
     bottom: 12px;
   }
   .practice-map-panel {
-    margin: 12px 12px 0;
-    padding: 13px;
+    max-height: 56vh;
+    padding: 13px 14px calc(14px + env(safe-area-inset-bottom, 0px));
   }
   .practice-map-grid {
-    max-height: 184px;
+    max-height: calc(56vh - 148px);
   }
 }
 
