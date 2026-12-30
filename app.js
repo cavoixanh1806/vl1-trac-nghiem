@@ -90,6 +90,8 @@
     questions: [],
     questionMap: new Map(),
     blueprint: [],
+    fullExams: [],
+    fullExamMap: new Map(),
 
     mode: 'practice', // 'practice' | 'exam'
 
@@ -121,11 +123,16 @@
     // Mock exam transient state
     exam: {
       phase: 'setup',      // 'setup' | 'active' | 'review'
-      mode: 'full',
+      mode: 'full',        // 'full' | 'pdf20' | 'nc5' | 'nc6'
       minutes: 45,
       view: 'all',         // 'all' | 'single'
       currentIndex: 0,
       items: [],           // [{ index, slot, slotLabel, sectionId, isHard, substituted, question }]
+      essays: [],          // populated for fixed NC5/NC6 exams
+      essayNotes: {},      // { [essayId]: string }
+      essayScores: {},     // { ['essayId:a']: 0 | 0.25 }
+      fixedExamTitle: '',
+      fixedExamCode: '',
       answers: {},         // { [index]: 'a'|'b'|'c'|'d' }
       flags: {},           // { [index]: true }
       startedAt: 0,
@@ -134,6 +141,7 @@
       timerId: null,
       reviewFilter: 'all', // 'all' | 'correct' | 'wrong' | 'skipped' | 'flagged'
       reviewOpenSolutions: new Set(),
+      reviewOpenEssays: new Set(),
       result: null
     }
   };
@@ -354,6 +362,13 @@
     state.isDemo = Boolean(window.VL1_DEMO_ACTIVE);
     state.storageKey = state.isDemo ? DEMO_STORAGE_KEY : REAL_STORAGE_KEY;
     state.blueprint = normalizeBlueprint(window.VL1_BLUEPRINT);
+
+    const rawFullExams = Array.isArray(window.VL1_FULL_EXAMS) ? window.VL1_FULL_EXAMS : [];
+    state.fullExams = rawFullExams;
+    state.fullExamMap = new Map();
+    rawFullExams.forEach(function (ex) {
+      if (ex && ex.id) state.fullExamMap.set(ex.id, ex);
+    });
 
     const rawData = window.VL1_DATA && typeof window.VL1_DATA === 'object'
       ? window.VL1_DATA
@@ -1598,18 +1613,34 @@
 
   function startNewExam(overrideMode) {
     const mode = overrideMode || state.exam.mode;
-    const items = generateMockExam(mode);
+    const fixedExam = state.fullExamMap.get(mode) || null;
+    const items = fixedExam
+      ? fixedExam.mcq.map(function (it, idx) {
+          return Object.assign({}, it, { index: idx, number: idx + 1 });
+        })
+      : generateMockExam(mode);
 
     if (items.length === 0) {
       showToast('Chưa đủ dữ liệu câu hỏi để tạo đề thi thử.');
       return;
     }
 
+    const essays = fixedExam && Array.isArray(fixedExam.essays)
+      ? fixedExam.essays.map(function (es, idx) {
+          return Object.assign({}, es, { index: idx });
+        })
+      : [];
+
     state.exam.mode = mode;
     state.prefs.examMode = mode;
     state.prefs.examMinutes = state.exam.minutes;
     state.exam.phase = 'active';
     state.exam.items = items;
+    state.exam.essays = essays;
+    state.exam.essayNotes = {};
+    state.exam.essayScores = {};
+    state.exam.fixedExamTitle = fixedExam ? fixedExam.title : '';
+    state.exam.fixedExamCode = fixedExam ? fixedExam.code : '';
     state.exam.answers = {};
     state.exam.flags = {};
     state.exam.currentIndex = 0;
@@ -1618,13 +1649,16 @@
     state.exam.remainingSec = state.exam.minutes * 60;
     state.exam.reviewFilter = 'all';
     state.exam.reviewOpenSolutions = new Set();
+    state.exam.reviewOpenEssays = new Set();
     state.exam.result = null;
 
-    // Remember drawn IDs so subsequent "Tạo đề mới" avoids repeating them
-    const drawnIds = items.map(function (it) { return it.question.id; });
-    state.recentExamIds = drawnIds.concat(
-      state.recentExamIds.filter(function (id) { return drawnIds.indexOf(id) === -1; })
-    ).slice(0, 84);
+    if (!fixedExam) {
+      // Remember drawn IDs so subsequent "Tạo đề mới" avoids repeating them
+      const drawnIds = items.map(function (it) { return it.question.id; });
+      state.recentExamIds = drawnIds.concat(
+        state.recentExamIds.filter(function (id) { return drawnIds.indexOf(id) === -1; })
+      ).slice(0, 84);
+    }
     savePersistedState();
 
     startExamTimer();
@@ -1632,7 +1666,7 @@
     renderExamView();
     window.scrollTo({ top: 0, behavior: 'auto' });
 
-    if (items.length < 28) {
+    if (!fixedExam && items.length < 28) {
       showToast('Ngân hàng hiện có ' + items.length + ' câu khả dụng — đã tạo đề ' + items.length + ' câu.');
     }
   }
@@ -1642,10 +1676,13 @@
     const answered = Object.keys(state.exam.answers).length;
     const missing = total - answered;
 
+    const hasEssays = state.exam.essays && state.exam.essays.length > 0;
+    const essayNote = hasEssays ? ' Phần Tự luận sẽ mở lời giải và khung tự chấm điểm (3,00đ) ngay sau khi nộp.' : '';
+
     if (missing > 0) {
       openConfirmModal({
         title: 'Nộp bài thi ngay?',
-        description: 'Bạn còn ' + missing + ' / ' + total + ' câu chưa chọn đáp án. Các câu bỏ trống sẽ tính 0 điểm.',
+        description: 'Bạn còn ' + missing + ' / ' + total + ' câu trắc nghiệm chưa chọn đáp án. Các câu bỏ trống sẽ tính 0 điểm.' + essayNote,
         confirmLabel: 'Vẫn nộp bài',
         cancelLabel: 'Làm tiếp',
         variant: 'warning',
@@ -1656,7 +1693,7 @@
     } else {
       openConfirmModal({
         title: 'Xác nhận nộp bài thi?',
-        description: 'Bạn đã chọn đủ ' + total + '/' + total + ' câu. Nộp bài để xem điểm số và lời giải chi tiết từng câu.',
+        description: 'Bạn đã chọn đủ ' + total + '/' + total + ' câu trắc nghiệm. Nộp bài để xem điểm số và lời giải chi tiết.' + essayNote,
         confirmLabel: 'Nộp bài & chấm điểm',
         cancelLabel: 'Kiểm tra lại',
         variant: 'primary',
@@ -1711,6 +1748,7 @@
       }
     });
 
+    const essayMax = state.exam.essays.reduce(function (sum, es) { return sum + (es.points || 0.75); }, 0);
     const score10 = maxScore7 > 0 ? (score7 / maxScore7) * 10 : 0;
     const elapsedSec = Math.max(1, Math.floor((Date.now() - state.exam.startedAt) / 1000));
 
@@ -1723,6 +1761,8 @@
       total: total,
       score7: score7,
       maxScore7: maxScore7,
+      essayScore: 0,
+      essayMax: essayMax,
       score10: score10,
       elapsedSec: elapsedSec,
       sections: EXAM_SECTIONS.map(function (s) { return secStats[s.id]; })
@@ -1735,6 +1775,7 @@
       mode: state.exam.mode,
       score7: score7,
       maxScore7: maxScore7,
+      essayMax: essayMax,
       score10: score10,
       correct: correct,
       total: total,
@@ -1769,48 +1810,82 @@
     const pdfCount = state.questions.filter(function (q) { return q.source !== 'de-minh-hoa' && q.group !== 'bo-sung'; }).length;
     const suppCount = state.questions.filter(function (q) { return q.source === 'de-minh-hoa' || q.group === 'bo-sung'; }).length;
     const totalCount = state.questions.length;
+    const fixedSelected = state.fullExamMap.get(state.exam.mode) || null;
     const activeBankCount = state.exam.mode === 'pdf20' ? pdfCount : totalCount;
 
     const sectionRows = EXAM_SECTIONS.map(function (sec) {
       const slotsInSec = state.blueprint.filter(function (s) { return s.sectionId === sec.id; });
       const slotSet = new Set(slotsInSec.map(function (s) { return s.slot; }));
-      const matchingPool = state.questions.filter(function (q) {
-        if (state.exam.mode === 'pdf20' && (q.source === 'de-minh-hoa' || q.group === 'bo-sung')) return false;
-        if (q.examSlots && q.examSlots.length > 0) {
-          return q.examSlots.some(function (sl) { return slotSet.has(sl); });
-        }
-        if (sec.id === 'co') return q.group === 'co';
-        if (sec.id === 'nhiet-lt' || sec.id === 'nhiet-bt') return q.group === 'nhiet';
-        return q.group === 'bo-sung' || q.topicId === '17';
-      });
+      const matchingPool = fixedSelected
+        ? fixedSelected.mcq.filter(function (it) { return it.sectionId === sec.id; })
+        : state.questions.filter(function (q) {
+            if (state.exam.mode === 'pdf20' && (q.source === 'de-minh-hoa' || q.group === 'bo-sung')) return false;
+            if (q.examSlots && q.examSlots.length > 0) {
+              return q.examSlots.some(function (sl) { return slotSet.has(sl); });
+            }
+            if (sec.id === 'co') return q.group === 'co';
+            if (sec.id === 'nhiet-lt' || sec.id === 'nhiet-bt') return q.group === 'nhiet';
+            return q.group === 'bo-sung' || q.topicId === '17';
+          });
       return (
         '<tr>' +
           '<td>' + escapeHtml(sec.label) + '</td>' +
           '<td class="num">' + sec.count + ' câu</td>' +
           '<td class="num">' + formatDecimal(sec.maxPoints, 2) + 'đ</td>' +
-          '<td class="num">' + matchingPool.length + ' câu sẵn có</td>' +
+          '<td class="num">' + (fixedSelected ? 'Đề cố định' : matchingPool.length + ' câu sẵn có') + '</td>' +
         '</tr>'
       );
     }).join('');
 
+    const essaySetupRow = fixedSelected
+      ? '<tr><td><strong>II. Tự luận (Câu 29.1, 29.2, 30.1, 30.2)</strong></td><td class="num">4 ý</td><td class="num">3,00đ</td><td class="num">Có lời giải &amp; tự chấm</td></tr>'
+      : '';
+
+    const fixedCardsHtml = state.fullExams.length > 0
+      ? '<span class="setup-sublabel">Đề minh họa nâng cao đầy đủ (Trắc nghiệm + Tự luận · 10,00 điểm)</span>' +
+        '<div class="mode-choice-grid" role="radiogroup" aria-label="Chọn đề minh họa nâng cao">' +
+          state.fullExams.map(function (ex) {
+            const isSel = state.exam.mode === ex.id;
+            return (
+              '<button type="button" role="radio" aria-checked="' + String(isSel) + '" class="choice-card' + (isSel ? ' is-selected' : '') + '" data-exam-mode="' + escapeHtml(ex.id) + '">' +
+                '<div class="choice-card-top">' +
+                  '<div class="choice-card-title-row">' +
+                    '<span class="choice-card-title">' + escapeHtml(ex.title) + '</span>' +
+                    '<span class="choice-card-badge">TN + TL · 10đ</span>' +
+                  '</div>' +
+                  '<span class="choice-radio" aria-hidden="true"></span>' +
+                '</div>' +
+                '<span class="choice-card-desc">' + escapeHtml(ex.description) + '</span>' +
+              '</button>'
+            );
+          }).join('') +
+        '</div>'
+      : '';
+
     const timeOptions = [
       { value: 30, label: '30 phút' },
-      { value: 45, label: '45 phút (Chuẩn)' },
-      { value: 60, label: '60 phút' },
+      { value: 45, label: '45 phút (TN)' },
+      { value: 60, label: '60 phút (TN+TL)' },
       { value: 0, label: 'Không giới hạn' }
     ];
 
     let historyHtml = '';
     if (state.examHistory.length > 0) {
       const rows = state.examHistory.slice(0, 8).map(function (h) {
-        const modeText = h.mode === 'pdf20' ? 'Chỉ 20 Chủ đề' : 'Chuẩn cấu trúc C1–C28';
+        const fx = state.fullExamMap.get(h.mode);
+        const modeText = fx
+          ? fx.shortTitle
+          : (h.mode === 'pdf20' ? 'Chỉ 20 Chủ đề' : 'Chuẩn cấu trúc C1–C28');
+        const scoreLabel = fx
+          ? ('TN ' + formatDecimal(h.score7, 2) + ' / 7,00đ')
+          : (formatDecimal(h.score7, 2) + ' / ' + formatDecimal(h.maxScore7 || 7, 2) + 'đ');
         return (
           '<div class="history-row">' +
             '<div class="history-meta">' +
               '<span class="history-mode">' + escapeHtml(modeText) + '</span>' +
               '<span class="history-date">' + escapeHtml(formatDateTimeVi(h.timestamp)) + '</span>' +
             '</div>' +
-            '<span class="history-score">' + formatDecimal(h.score7, 2) + ' / ' + formatDecimal(h.maxScore7 || 7, 2) + 'đ</span>' +
+            '<span class="history-score">' + scoreLabel + '</span>' +
             '<span class="history-detail">' + h.correct + '/' + h.total + ' đúng</span>' +
             '<span class="history-detail">' + escapeHtml(formatDurationVi(h.elapsedSec)) + '</span>' +
           '</div>'
@@ -1827,11 +1902,18 @@
         '</section>';
     }
 
+    const startBtnText = fixedSelected
+      ? ('Bắt đầu làm ' + fixedSelected.code + ' (TN + TL)')
+      : 'Bắt đầu làm đề 28 câu';
+    const totalRowHtml = fixedSelected
+      ? '<tr><td><strong>Tổng cộng</strong></td><td class="num"><strong>28 câu + 4 ý</strong></td><td class="num"><strong>10,00đ</strong></td><td class="num"><strong>' + escapeHtml(fixedSelected.code) + '</strong></td></tr>'
+      : '<tr><td><strong>Tổng cộng</strong></td><td class="num"><strong>28 câu</strong></td><td class="num"><strong>7,00đ</strong></td><td class="num"><strong>' + activeBankCount + ' câu</strong></td></tr>';
+
     root.innerHTML =
       '<div class="exam-setup-wrap">' +
         '<header class="exam-setup-head">' +
-          '<h1 class="page-title">Thi thử 28 câu trắc nghiệm Vật lý 1</h1>' +
-          '<p class="page-meta">Rút đề ngẫu nhiên không trùng lặp theo đúng cấu trúc C1–C28 (0,25 điểm/câu · tối đa 7,00 điểm trắc nghiệm).</p>' +
+          '<h1 class="page-title">Thi thử Vật lý 1</h1>' +
+          '<p class="page-meta">Chọn rút đề ngẫu nhiên 28 câu theo khung C1–C28 (7,00đ) hoặc làm trọn bộ đề minh họa nâng cao <strong>005NC / 006NC</strong> (cả Trắc nghiệm + Tự luận · 10,00đ).</p>' +
         '</header>' +
 
         '<section class="exam-panel">' +
@@ -1853,6 +1935,7 @@
                 '<span class="choice-card-desc">28 câu rút hoàn toàn từ 20 Chủ đề gốc (' + pdfCount + ' câu), giữ đúng tỷ lệ 13 câu Cơ học và 15 câu Nhiệt – Chất lưu.</span>' +
               '</button>' +
             '</div>' +
+            fixedCardsHtml +
           '</div>' +
 
           '<div class="setup-section">' +
@@ -1866,23 +1949,24 @@
           '</div>' +
 
           '<div class="setup-section">' +
-            '<span class="setup-label">Phân bổ khung đề 28 câu</span>' +
+            '<span class="setup-label">' + (fixedSelected ? ('Cấu trúc ' + escapeHtml(fixedSelected.title)) : 'Phân bổ khung đề 28 câu') + '</span>' +
             '<div class="blueprint-table-wrap">' +
               '<table class="blueprint-table">' +
-                '<thead><tr><th>Phần kiến thức</th><th class="num">Số câu</th><th class="num">Điểm</th><th class="num">Ngân hàng</th></tr></thead>' +
+                '<thead><tr><th>Phần kiến thức</th><th class="num">Số câu</th><th class="num">Điểm</th><th class="num">' + (fixedSelected ? 'Hình thức' : 'Ngân hàng') + '</th></tr></thead>' +
                 '<tbody>' +
                   sectionRows +
-                  '<tr><td><strong>Tổng cộng</strong></td><td class="num"><strong>28 câu</strong></td><td class="num"><strong>7,00đ</strong></td><td class="num"><strong>' + activeBankCount + ' câu</strong></td></tr>' +
+                  essaySetupRow +
+                  totalRowHtml +
                 '</tbody>' +
               '</table>' +
             '</div>' +
           '</div>' +
 
           '<div class="setup-footer">' +
-            '<span class="setup-note">Giữ nguyên thứ tự A, B, C, D của từng câu để bảo toàn các phương án dạng "Cả A và B".</span>' +
-            '<button type="button" class="btn btn-primary btn-lg" data-action="exam-start"' + (activeBankCount === 0 ? ' disabled' : '') + '>' +
+            '<span class="setup-note">' + (fixedSelected ? 'Phần Tự luận có ô ghi nháp khi làm bài; nộp bài để mở lời giải chi tiết từng ý a, b, c và tự chấm điểm trên thang 10,00.' : 'Giữ nguyên thứ tự A, B, C, D của từng câu để bảo toàn các phương án dạng "Cả A và B".') + '</span>' +
+            '<button type="button" class="btn btn-primary btn-lg" data-action="exam-start"' + (!fixedSelected && activeBankCount === 0 ? ' disabled' : '') + '>' +
               ICONS.play +
-              '<span>Bắt đầu làm đề 28 câu</span>' +
+              '<span>' + escapeHtml(startBtnText) + '</span>' +
             '</button>' +
           '</div>' +
         '</section>' +
@@ -1949,10 +2033,122 @@
     }).join('');
   }
 
+  function renderEssayCard(es, isReview) {
+    const note = state.exam.essayNotes[es.id] || '';
+    const isSolOpen = isReview && state.exam.reviewOpenEssays.has(es.id);
+    const collapseId = 'essay-sol-' + es.id;
+
+    let selfSum = 0;
+    const partsHtml = es.parts.map(function (pt) {
+      const scoreKey = es.id + ':' + pt.label;
+      const curScore = Object.prototype.hasOwnProperty.call(state.exam.essayScores, scoreKey)
+        ? state.exam.essayScores[scoreKey]
+        : null;
+      if (typeof curScore === 'number') selfSum += curScore;
+
+      const gradeControls = isReview
+        ? '<div class="essay-self-grade" role="group" aria-label="Tự chấm ý ' + escapeHtml(pt.label) + '">' +
+            '<button type="button" class="essay-score-pill is-zero' + (curScore === 0 ? ' is-active' : '') + '" data-essay-score="' + escapeHtml(scoreKey) + '" data-score-val="0">0đ</button>' +
+            '<button type="button" class="essay-score-pill' + (curScore === pt.points ? ' is-active' : '') + '" data-essay-score="' + escapeHtml(scoreKey) + '" data-score-val="' + pt.points + '">' + formatDecimal(pt.points, 2) + 'đ</button>' +
+          '</div>'
+        : '<span class="essay-part-pts">' + formatDecimal(pt.points, 2) + 'đ</span>';
+
+      return (
+        '<li class="essay-part-row">' +
+          '<div class="essay-part-text"><span class="essay-part-label">' + escapeHtml(pt.label) + ')</span>' + formatRichText(pt.prompt, true) + '</div>' +
+          gradeControls +
+        '</li>'
+      );
+    }).join('');
+
+    const bottomArea = isReview
+      ? (note.trim() ? '<div class="essay-user-note"><strong>Bài làm nháp của bạn:</strong>\n' + escapeHtml(note.trim()) + '</div>' : '') +
+        '<div class="solution-section">' +
+          '<button type="button" class="solution-toggle" data-essay-solution="' + escapeHtml(es.id) + '" aria-expanded="' + String(isSolOpen) + '" aria-controls="' + escapeHtml(collapseId) + '">' +
+            '<span class="solution-icon" aria-hidden="true">' + ICONS.plus + '</span>' +
+            '<span class="solution-toggle-label">' + (isSolOpen ? 'Ẩn lời giải & đáp án' : 'Xem lời giải & đáp án') + '</span>' +
+          '</button>' +
+          '<div id="' + escapeHtml(collapseId) + '" class="solution-collapse' + (isSolOpen ? ' is-open' : '') + '">' +
+            '<div class="solution-collapse-inner">' +
+              '<div class="solution-box">' +
+                es.parts.map(function (pt) {
+                  return (
+                    '<div class="essay-solution-item">' +
+                      '<div class="essay-solution-head">' +
+                        '<span>Ý ' + escapeHtml(pt.label) + ') ' + formatDecimal(pt.points, 2) + ' điểm</span>' +
+                        '<span class="essay-solution-ans">Đáp số: ' + formatRichText(pt.answer, true) + '</span>' +
+                      '</div>' +
+                      '<div class="essay-solution-body">' + formatRichText(pt.solution, false) + '</div>' +
+                    '</div>'
+                  );
+                }).join('') +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      : '<div class="essay-scratch-wrap">' +
+          '<label class="essay-scratch-label" for="scratch-' + escapeHtml(es.id) + '">Ghi nháp / đáp số tự làm (tùy chọn, không tự chấm)</label>' +
+          '<textarea id="scratch-' + escapeHtml(es.id) + '" class="essay-scratch" data-essay-note="' + escapeHtml(es.id) + '" placeholder="Ghi công thức, kết quả a), b), c) để đối chiếu sau khi nộp bài...">' + escapeHtml(note) + '</textarea>' +
+        '</div>';
+
+    return (
+      '<article class="essay-card" id="essay-q-' + escapeHtml(es.id) + '" data-essay-card="' + escapeHtml(es.id) + '">' +
+        '<div class="q-header">' +
+          '<div class="q-meta-left">' +
+            '<span class="q-index">Bài ' + escapeHtml(es.code) + '</span>' +
+            '<span class="q-tag q-tag-slot">Tự luận</span>' +
+            '<span class="q-tag">' + escapeHtml(es.groupLabel) + '</span>' +
+            '<span class="q-tag">' + formatDecimal(es.points, 2) + 'đ</span>' +
+            (isReview ? '<span class="q-tag q-tag-correct" data-essay-sum="' + escapeHtml(es.id) + '">Tự chấm: ' + formatDecimal(selfSum, 2) + '/' + formatDecimal(es.points, 2) + 'đ</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="q-stem">' + formatRichText(es.stem, false) + '</div>' +
+        '<ul class="essay-parts">' + partsHtml + '</ul>' +
+        bottomArea +
+      '</article>'
+    );
+  }
+
+  function renderEssayNavGridHtml(isReview) {
+    if (!state.exam.essays || state.exam.essays.length === 0) return '';
+    return state.exam.essays.map(function (es) {
+      let cls = 'nav-cell';
+      if (isReview) {
+        let graded = 0;
+        let sum = 0;
+        es.parts.forEach(function (pt) {
+          const val = state.exam.essayScores[es.id + ':' + pt.label];
+          if (typeof val === 'number') { graded += 1; sum += val; }
+        });
+        if (graded === es.parts.length) {
+          cls += sum >= es.points ? ' is-correct' : (sum === 0 ? ' is-wrong' : ' is-answered');
+        }
+      } else if ((state.exam.essayNotes[es.id] || '').trim()) {
+        cls += ' is-answered';
+      }
+      return '<button type="button" class="' + cls + '" data-essay-jump="' + escapeHtml(es.id) + '" aria-label="Tự luận bài ' + escapeHtml(es.code) + '">' + escapeHtml(es.code) + '</button>';
+    }).join('');
+  }
+
+  function computeEssaySelfScore() {
+    let total = 0;
+    state.exam.essays.forEach(function (es) {
+      es.parts.forEach(function (pt) {
+        const val = state.exam.essayScores[es.id + ':' + pt.label];
+        if (typeof val === 'number') total += val;
+      });
+    });
+    return total;
+  }
+
   function renderExamActive(root) {
     const items = state.exam.items;
+    const essays = state.exam.essays || [];
+    const hasEssays = essays.length > 0;
     const answeredCount = Object.keys(state.exam.answers).length;
-    const modeLabel = state.exam.mode === 'pdf20' ? 'Chỉ câu trong 20 Chủ đề' : 'Chuẩn cấu trúc đầy đủ C1–C28';
+    const modeLabel = state.exam.fixedExamTitle
+      ? (state.exam.fixedExamTitle + ' · TN + TL')
+      : (state.exam.mode === 'pdf20' ? 'Chỉ câu trong 20 Chủ đề' : 'Chuẩn cấu trúc đầy đủ C1–C28');
     const isSingle = state.exam.view === 'single';
     const timerText = state.exam.minutes > 0
       ? formatTimeMMSS(state.exam.remainingSec)
@@ -1962,17 +2158,31 @@
       : (state.exam.minutes > 0 && state.exam.remainingSec <= 300 ? ' is-warning' : '');
 
     let cardsHtml = '';
+    if (hasEssays) {
+      cardsHtml += '<div class="exam-part-header"><h2 class="exam-part-title">Phần I · Trắc nghiệm</h2><span class="exam-part-meta">28 câu × 0,25đ = 7,00 điểm</span></div>';
+    }
     if (isSingle) {
       const curItem = items[state.exam.currentIndex] || items[0];
-      cardsHtml = renderExamQuestionCard(curItem) +
+      cardsHtml += renderExamQuestionCard(curItem) +
         '<div class="single-nav-footer">' +
           '<button type="button" class="btn btn-outline" data-exam-step="-1"' + (state.exam.currentIndex <= 0 ? ' disabled' : '') + '>' + ICONS.chevronLeft + '<span>Câu trước</span></button>' +
           '<span class="pagination-summary tabular">Câu ' + (state.exam.currentIndex + 1) + ' / ' + items.length + '</span>' +
           '<button type="button" class="btn btn-outline" data-exam-step="1"' + (state.exam.currentIndex >= items.length - 1 ? ' disabled' : '') + '><span>Câu tiếp</span>' + ICONS.chevronRight + '</button>' +
         '</div>';
     } else {
-      cardsHtml = '<div class="question-list">' + items.map(renderExamQuestionCard).join('') + '</div>';
+      cardsHtml += '<div class="question-list">' + items.map(renderExamQuestionCard).join('') + '</div>';
     }
+
+    if (hasEssays) {
+      cardsHtml +=
+        '<div class="exam-part-header is-essay"><h2 class="exam-part-title">Phần II · Tự luận</h2><span class="exam-part-meta">2 câu (4 ý) × 0,75đ = 3,00 điểm</span></div>' +
+        '<div class="essay-list">' + essays.map(function (es) { return renderEssayCard(es, false); }).join('') + '</div>';
+    }
+
+    const essayNavBlock = hasEssays
+      ? '<div class="nav-section-label">Phần II · Tự luận (3,00đ)</div>' +
+        '<div class="nav-grid-essay" id="exam-essay-nav-grid">' + renderEssayNavGridHtml(false) + '</div>'
+      : '';
 
     root.innerHTML =
       '<div class="exam-shell">' +
@@ -1980,7 +2190,7 @@
           '<div class="exam-toolbar">' +
             '<div>' +
               '<div class="exam-toolbar-title">' + escapeHtml(modeLabel) + '</div>' +
-              '<div class="exam-toolbar-sub">Mỗi câu đúng được 0,25 điểm · Đáp án hiển thị sau khi nộp bài</div>' +
+              '<div class="exam-toolbar-sub">' + (hasEssays ? 'Trắc nghiệm 7,00đ + Tự luận 3,00đ · Đáp án mở sau khi nộp bài' : 'Mỗi câu đúng được 0,25 điểm · Đáp án hiển thị sau khi nộp bài') + '</div>' +
             '</div>' +
             '<div class="view-toggle" role="group" aria-label="Kiểu hiển thị đề">' +
               '<button type="button" class="view-toggle-btn' + (!isSingle ? ' is-active' : '') + '" data-exam-view="all">Tất cả 28 câu</button>' +
@@ -1990,16 +2200,17 @@
           cardsHtml +
         '</div>' +
 
-        '<aside class="exam-nav-panel" aria-label="Bảng điều hướng 28 câu">' +
+        '<aside class="exam-nav-panel" aria-label="Bảng điều hướng bài thi">' +
           '<div class="exam-timer-box">' +
             '<span class="exam-timer-label">' + (state.exam.minutes > 0 ? 'Thời gian còn lại' : 'Thời gian đã làm') + '</span>' +
             '<span class="exam-timer' + timerWarn + '" id="exam-panel-timer">' + timerText + '</span>' +
           '</div>' +
           '<div class="exam-progress-meta">' +
-            '<span>Tiến độ trả lời</span>' +
+            '<span>' + (hasEssays ? 'Phần I · Trắc nghiệm' : 'Tiến độ trả lời') + '</span>' +
             '<strong class="tabular" id="exam-answered-count">' + answeredCount + ' / ' + items.length + ' câu</strong>' +
           '</div>' +
           '<div class="nav-grid-28" id="exam-nav-grid">' + renderExamNavGridHtml(false) + '</div>' +
+          essayNavBlock +
           '<div class="nav-legend">' +
             '<span class="legend-item"><span class="legend-dot"></span>Chưa chọn</span>' +
             '<span class="legend-item"><span class="legend-dot answered"></span>Đã chọn</span>' +
@@ -2159,32 +2370,69 @@
       ? '<div class="question-list">' + filteredItems.map(renderReviewQuestionCard).join('') + '</div>'
       : '<div class="empty-state"><h2 class="empty-title">Không có câu nào trong nhóm lọc này</h2><div class="empty-actions"><button type="button" class="btn btn-outline btn-sm" data-review-filter="all">Xem tất cả 28 câu</button></div></div>';
 
+    const essays = state.exam.essays || [];
+    const hasEssays = essays.length > 0;
+    const essayScore = hasEssays ? computeEssaySelfScore() : 0;
+    const total10 = hasEssays ? (res.score7 + essayScore) : res.score10;
+
+    const essayReviewSection = hasEssays
+      ? '<div class="exam-part-header is-essay">' +
+          '<h2 class="exam-part-title">Phần II · Tự luận (Tự chấm &amp; Lời giải)</h2>' +
+          '<span class="exam-part-meta" id="essay-total-meta">Tự chấm: ' + formatDecimal(essayScore, 2) + ' / ' + formatDecimal(res.essayMax || 3, 2) + 'đ</span>' +
+        '</div>' +
+        '<div class="essay-list">' + essays.map(function (es) { return renderEssayCard(es, true); }).join('') + '</div>'
+      : '';
+
+    const essayNavBlock = hasEssays
+      ? '<div class="nav-section-label">Phần II · Tự luận (3,00đ)</div>' +
+        '<div class="nav-grid-essay" id="exam-essay-nav-grid">' + renderEssayNavGridHtml(true) + '</div>'
+      : '';
+
+    const headingTitle = state.exam.fixedExamTitle
+      ? ('Kết quả ' + state.exam.fixedExamTitle)
+      : 'Kết quả bài thi thử 28 câu';
+    const primaryScoreHtml = hasEssays
+      ? '<div class="score-primary">' +
+          '<span class="score-value" id="review-total-10">' + formatDecimal(total10, 2) + '</span>' +
+          '<span class="score-denom">/ 10,00 điểm (tổng hợp)</span>' +
+        '</div>' +
+        '<div class="score-secondary-list">' +
+          '<span class="score-pill">Trắc nghiệm: <strong class="tabular">' + formatDecimal(res.score7, 2) + ' / ' + formatDecimal(res.maxScore7, 2) + 'đ</strong></span>' +
+          '<span class="score-pill">Tự luận tự chấm: <strong class="tabular" id="review-essay-score">' + formatDecimal(essayScore, 2) + ' / ' + formatDecimal(res.essayMax || 3, 2) + 'đ</strong></span>' +
+          '<span class="score-pill">Đúng <strong class="tabular">' + res.correct + '/' + res.total + '</strong></span>' +
+          '<span class="score-pill">Thời gian: <strong>' + escapeHtml(formatDurationVi(res.elapsedSec)) + '</strong></span>' +
+        '</div>'
+      : '<div class="score-primary">' +
+          '<span class="score-value">' + formatDecimal(res.score7, 2) + '</span>' +
+          '<span class="score-denom">/ ' + formatDecimal(res.maxScore7, 2) + ' điểm</span>' +
+        '</div>' +
+        '<div class="score-secondary-list">' +
+          '<span class="score-pill">Quy đổi thang 10: <strong class="tabular">' + formatDecimal(res.score10, 2) + ' / 10,00</strong></span>' +
+          '<span class="score-pill">Đúng <strong class="tabular">' + res.correct + '/' + res.total + '</strong></span>' +
+          '<span class="score-pill">Thời gian: <strong>' + escapeHtml(formatDurationVi(res.elapsedSec)) + '</strong></span>' +
+        '</div>';
+    const retakeBtnLabel = hasEssays ? 'Làm lại đề này' : 'Tạo đề mới';
+
     root.innerHTML =
       '<div class="exam-shell">' +
         '<div class="exam-main-col">' +
           '<section class="results-card" aria-label="Kết quả bài thi thử">' +
             '<div class="results-top">' +
               '<div>' +
-                '<h1 class="page-title">Kết quả bài thi thử 28 câu</h1>' +
+                '<h1 class="page-title">' + escapeHtml(headingTitle) + '</h1>' +
                 '<div class="results-score-group" style="margin-top:8px;">' +
-                  '<div class="score-primary">' +
-                    '<span class="score-value">' + formatDecimal(res.score7, 2) + '</span>' +
-                    '<span class="score-denom">/ ' + formatDecimal(res.maxScore7, 2) + ' điểm</span>' +
-                  '</div>' +
-                  '<div class="score-secondary-list">' +
-                    '<span class="score-pill">Quy đổi thang 10: <strong class="tabular">' + formatDecimal(res.score10, 2) + ' / 10,00</strong></span>' +
-                    '<span class="score-pill">Đúng <strong class="tabular">' + res.correct + '/' + res.total + '</strong></span>' +
-                    '<span class="score-pill">Thời gian: <strong>' + escapeHtml(formatDurationVi(res.elapsedSec)) + '</strong></span>' +
-                  '</div>' +
+                  primaryScoreHtml +
                 '</div>' +
               '</div>' +
               '<div class="results-actions">' +
-                '<button type="button" class="btn btn-primary" data-action="exam-new">' + ICONS.refresh + '<span>Tạo đề mới</span></button>' +
-                '<button type="button" class="btn btn-outline" data-action="exam-setup">Cấu hình lại</button>' +
+                '<button type="button" class="btn btn-primary" data-action="exam-new">' + ICONS.refresh + '<span>' + retakeBtnLabel + '</span></button>' +
+                '<button type="button" class="btn btn-outline" data-action="exam-setup">Chọn đề khác</button>' +
               '</div>' +
             '</div>' +
             '<div class="section-breakdown">' + breakdownHtml + '</div>' +
           '</section>' +
+
+          (hasEssays ? '<div class="exam-part-header"><h2 class="exam-part-title">Phần I · Chữa bài Trắc nghiệm</h2><span class="exam-part-meta">' + res.correct + '/' + res.total + ' đúng · ' + formatDecimal(res.score7, 2) + 'đ</span></div>' : '') +
 
           '<div class="review-filter-bar">' +
             '<div class="filter-chips" role="group" aria-label="Lọc câu khi chữa bài">' +
@@ -2198,14 +2446,16 @@
           '</div>' +
 
           cardsHtml +
+          essayReviewSection +
         '</div>' +
 
-        '<aside class="exam-nav-panel" aria-label="Sơ đồ chấm điểm 28 câu">' +
+        '<aside class="exam-nav-panel" aria-label="Sơ đồ chấm điểm">' +
           '<div class="exam-progress-meta">' +
-            '<span>Chi tiết 28 câu</span>' +
+            '<span>' + (hasEssays ? 'Phần I · Trắc nghiệm' : 'Chi tiết 28 câu') + '</span>' +
             '<strong class="tabular">' + res.correct + '/' + res.total + ' đúng</strong>' +
           '</div>' +
           '<div class="nav-grid-28">' + renderExamNavGridHtml(true) + '</div>' +
+          essayNavBlock +
           '<div class="nav-legend">' +
             '<span class="legend-item"><span class="legend-dot correct"></span>Đúng</span>' +
             '<span class="legend-item"><span class="legend-dot wrong"></span>Sai</span>' +
@@ -2213,7 +2463,7 @@
             '<span class="legend-item"><span class="legend-dot flagged"></span>Đánh dấu</span>' +
           '</div>' +
           '<div class="exam-nav-actions">' +
-            '<button type="button" class="btn btn-primary btn-block" data-action="exam-new">' + ICONS.refresh + '<span>Tạo đề mới</span></button>' +
+            '<button type="button" class="btn btn-primary btn-block" data-action="exam-new">' + ICONS.refresh + '<span>' + retakeBtnLabel + '</span></button>' +
             '<button type="button" class="btn btn-outline btn-sm btn-block" data-action="go-practice">Về chế độ Ôn tập</button>' +
           '</div>' +
         '</aside>' +
@@ -2567,11 +2817,21 @@
         return;
       }
 
-      // Exam Setup: Mode choice card
+      // Exam Setup: Mode choice card (auto-suggests 60 min for fixed TN+TL exams)
       const examModeCard = evt.target.closest('[data-exam-mode]');
       if (examModeCard) {
-        state.exam.mode = examModeCard.getAttribute('data-exam-mode');
-        state.prefs.examMode = state.exam.mode;
+        const nextMode = examModeCard.getAttribute('data-exam-mode');
+        const wasFixed = state.fullExamMap.has(state.exam.mode);
+        const isFixed = state.fullExamMap.has(nextMode);
+        state.exam.mode = nextMode;
+        state.prefs.examMode = nextMode;
+        if (isFixed && !wasFixed && state.exam.minutes === 45) {
+          state.exam.minutes = 60;
+          state.prefs.examMinutes = 60;
+        } else if (!isFixed && wasFixed && state.exam.minutes === 60) {
+          state.exam.minutes = 45;
+          state.prefs.examMinutes = 45;
+        }
         savePersistedState();
         renderExamView();
         return;
@@ -2735,10 +2995,74 @@
         return;
       }
 
+      // Exam Review: Essay "+" Solution toggle
+      const essaySol = evt.target.closest('[data-essay-solution]');
+      if (essaySol && state.exam.phase === 'review') {
+        const esId = essaySol.getAttribute('data-essay-solution');
+        const collapse = document.getElementById(essaySol.getAttribute('aria-controls'));
+        if (!collapse) return;
+        const willOpen = !state.exam.reviewOpenEssays.has(esId);
+        if (willOpen) state.exam.reviewOpenEssays.add(esId);
+        else state.exam.reviewOpenEssays.delete(esId);
+        toggleSolutionDom(essaySol, collapse, willOpen);
+        return;
+      }
+
+      // Exam Review: Essay self-grading pills
+      const essayScoreBtn = evt.target.closest('[data-essay-score]');
+      if (essayScoreBtn && state.exam.phase === 'review') {
+        const scoreKey = essayScoreBtn.getAttribute('data-essay-score');
+        const val = parseFloat(essayScoreBtn.getAttribute('data-score-val')) || 0;
+        state.exam.essayScores[scoreKey] = val;
+        const group = essayScoreBtn.closest('.essay-self-grade');
+        if (group) {
+          group.querySelectorAll('.essay-score-pill').forEach(function (b) {
+            b.classList.toggle('is-active', b === essayScoreBtn);
+          });
+        }
+        const esId = scoreKey.split(':')[0];
+        const esObj = state.exam.essays.find(function (e) { return e.id === esId; });
+        if (esObj) {
+          let sum = 0;
+          esObj.parts.forEach(function (pt) {
+            const v = state.exam.essayScores[esObj.id + ':' + pt.label];
+            if (typeof v === 'number') sum += v;
+          });
+          const badge = document.querySelector('[data-essay-sum="' + escapeAttrSelector(esId) + '"]');
+          if (badge) badge.textContent = 'Tự chấm: ' + formatDecimal(sum, 2) + '/' + formatDecimal(esObj.points, 2) + 'đ';
+        }
+        const totalEssay = computeEssaySelfScore();
+        const maxEssay = state.exam.result ? (state.exam.result.essayMax || 3) : 3;
+        const mcqScore = state.exam.result ? state.exam.result.score7 : 0;
+        const essayMeta = document.getElementById('essay-total-meta');
+        if (essayMeta) essayMeta.textContent = 'Tự chấm: ' + formatDecimal(totalEssay, 2) + ' / ' + formatDecimal(maxEssay, 2) + 'đ';
+        const essayPill = document.getElementById('review-essay-score');
+        if (essayPill) essayPill.textContent = formatDecimal(totalEssay, 2) + ' / ' + formatDecimal(maxEssay, 2) + 'đ';
+        const tot10 = document.getElementById('review-total-10');
+        if (tot10) tot10.textContent = formatDecimal(mcqScore + totalEssay, 2);
+        const esGrid = document.getElementById('exam-essay-nav-grid');
+        if (esGrid) esGrid.innerHTML = renderEssayNavGridHtml(true);
+        return;
+      }
+
+      // Exam Navigator: Jump to Essay card
+      const essayJump = evt.target.closest('[data-essay-jump]');
+      if (essayJump) {
+        const esId = essayJump.getAttribute('data-essay-jump');
+        const target = document.getElementById('essay-q-' + esId);
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          target.classList.add('is-highlighted');
+          setTimeout(function () { target.classList.remove('is-highlighted'); }, 900);
+        }
+        return;
+      }
+
       // Exam Review: New Exam
       if (evt.target.closest('[data-action="exam-new"]')) {
         startNewExam();
-        showToast('Đã tạo đề thi thử 28 câu mới.');
+        const fx = state.fullExamMap.get(state.exam.mode);
+        showToast(fx ? ('Đã làm mới ' + fx.title + '.') : 'Đã tạo đề thi thử 28 câu mới.');
         return;
       }
 
@@ -2755,6 +3079,16 @@
       if (evt.target.closest('[data-action="go-practice"]')) {
         applyWorkspaceMode('practice');
       }
+    });
+
+    // Save essay scratchpad notes live without re-rendering
+    document.addEventListener('input', function (evt) {
+      const ta = evt.target && evt.target.closest ? evt.target.closest('[data-essay-note]') : null;
+      if (!ta || state.exam.phase !== 'active') return;
+      const esId = ta.getAttribute('data-essay-note');
+      state.exam.essayNotes[esId] = ta.value;
+      const esGrid = document.getElementById('exam-essay-nav-grid');
+      if (esGrid) esGrid.innerHTML = renderEssayNavGridHtml(false);
     });
 
     // Confirm modal actions

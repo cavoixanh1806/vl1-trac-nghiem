@@ -2962,3 +2962,271 @@ a:focus-visible {
     transform: none;
   }
 }
+
+/* ==========================================================================
+   Fixed Full Exams (005NC / 006NC): Trắc nghiệm (7,00đ) + Tự luận (3,00đ)
+   ========================================================================== */
+.setup-sublabel {
+  display: block;
+  margin: 14px 0 8px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  letter-spacing: 0.01em;
+}
+
+.choice-card-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+  white-space: nowrap;
+}
+
+.choice-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.exam-part-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  margin: 4px 0 14px;
+}
+.exam-part-header.is-essay {
+  margin-top: 26px;
+  border-left-color: var(--warning);
+}
+
+.exam-part-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.exam-part-meta {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.essay-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.essay-card {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scroll-margin-top: calc(var(--header-h) + 18px);
+  transition: border-color 160ms var(--ease-out);
+}
+.essay-card.is-highlighted {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.essay-parts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.essay-part-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.essay-part-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.92rem;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.essay-part-label {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent);
+  margin-right: 6px;
+}
+
+.essay-part-pts {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.essay-scratch-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.essay-scratch-label {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.essay-scratch {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--surface-subtle);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.6;
+  transition: border-color 140ms var(--ease-out), background-color 140ms var(--ease-out);
+}
+.essay-scratch:focus {
+  outline: none;
+  border-color: var(--accent);
+  background-color: var(--surface);
+}
+
+.essay-user-note {
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+  border: 1px dashed var(--border-strong);
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+
+.essay-self-grade {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.essay-score-pill {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 130ms var(--ease-out),
+    border-color 130ms var(--ease-out),
+    color 130ms var(--ease-out);
+}
+.essay-score-pill.is-active {
+  background-color: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success);
+}
+.essay-score-pill.is-zero.is-active {
+  background-color: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+
+.essay-solution-item {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.essay-solution-item:first-child {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.essay-solution-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.essay-solution-ans {
+  font-size: 0.85rem;
+  color: var(--success);
+  font-weight: 600;
+}
+
+.essay-solution-body {
+  font-size: 0.875rem;
+  line-height: 1.8;
+  color: var(--ink-secondary);
+}
+
+.nav-section-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  margin: 2px 0 -6px;
+}
+
+.nav-grid-essay {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.nav-grid-essay .nav-cell {
+  font-size: 0.72rem;
+  height: 30px;
+}
+
+@media (max-width: 640px) {
+  .essay-card {
+    padding: 16px;
+  }
+  .essay-part-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+}
